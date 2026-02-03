@@ -16,7 +16,7 @@ export default function WelcomeAdPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [KIOSK_ID, setKioskId] = useState(null);
   const [socket, setSocket] = useState(null);
-  
+
   const videoRef = useRef(null);
   const imageRef = useRef(null);
   const pollIntervalRef = useRef(null);
@@ -167,7 +167,33 @@ export default function WelcomeAdPage() {
       };
     });
   }, []);
+  // Add this function in your component
+  const updateAdsAndIndex = useCallback((updatedAds, currentAdId = null) => {
+    if (updatedAds.length === 0) {
+      setAds([{
+        id: 0,
+        filename: "default-ad.png",
+        type: "image",
+        title: "Welcome to Baggage Check",
+        is_default: true,
+        local_url: "/default-ad.png"
+      }]);
+      setAdIndex(0);
+      return;
+    }
 
+    // Find the index of the current ad if specified
+    let newIndex = 0;
+    if (currentAdId) {
+      const foundIndex = updatedAds.findIndex(ad => ad.id === currentAdId);
+      if (foundIndex >= 0) {
+        newIndex = foundIndex;
+      }
+    }
+
+    setAds(updatedAds);
+    setAdIndex(newIndex);
+  }, []);
   // Delete ad from cache
   const deleteAdFromCache = useCallback(async (adId) => {
     if (!dbRef.current) return;
@@ -289,7 +315,7 @@ export default function WelcomeAdPage() {
 
         if (cachedAds.length > 0) {
           setAds(cachedAds);
-          
+
           // Check for updates in background
           setTimeout(() => {
             checkForUpdates();
@@ -397,13 +423,13 @@ export default function WelcomeAdPage() {
   // Fetch ads directly from server (fallback)
   const fetchServerAds = async () => {
     if (!KIOSK_ID) return;
-    
+
     try {
       const response = await axios.get(`${API_URL}/api/ads/kiosk/${KIOSK_ID}`);
-      
+
       if (response.data.success && response.data.ads && response.data.ads.length > 0) {
         const serverAds = response.data.ads || [];
-        
+
         const processedAds = await Promise.all(
           serverAds.map(async (ad) => {
             try {
@@ -411,7 +437,7 @@ export default function WelcomeAdPage() {
               if (cachedAd && cachedAd.local_url) {
                 return cachedAd;
               }
-              
+
               return {
                 ...ad,
                 local_url: null,
@@ -426,7 +452,7 @@ export default function WelcomeAdPage() {
             }
           })
         );
-        
+
         setAds(processedAds);
       } else {
         // No ads from server, use default
@@ -455,21 +481,21 @@ export default function WelcomeAdPage() {
   // Check for updates
   const checkForUpdates = async () => {
     if (!KIOSK_ID) return;
-    
+
     try {
       const response = await axios.get(`${API_URL}/api/ads/kiosk/${KIOSK_ID}`, {
         timeout: 10000
       });
-      
+
       if (response.data.success && response.data.ads) {
         const serverAds = response.data.ads || [];
         const serverAdIds = new Set(serverAds.map(ad => ad.id));
         const localAdIds = new Set(ads.map(ad => ad.id));
-        
+
         // Check for differences
         const hasDeletions = Array.from(localAdIds).some(id => !serverAdIds.has(id));
         const hasAdditions = Array.from(serverAdIds).some(id => !localAdIds.has(id));
-        
+
         if (hasDeletions || hasAdditions) {
           // Simple sync - just fetch all ads again
           fetchServerAds();
@@ -537,11 +563,42 @@ export default function WelcomeAdPage() {
           if (!data.ad_id) return;
 
           setAds(prev => {
-            const updated = prev.filter(ad => ad.id !== data.ad_id);
-            const deletedAd = prev.find(ad => ad.id === data.ad_id);
-            if (deletedAd && deletedAd.local_url) {
-              URL.revokeObjectURL(deletedAd.local_url);
+            // Check if we're deleting the currently displayed ad
+            const currentAd = prev[adIndex];
+            const isCurrentAdDeleted = currentAd?.id === data.ad_id;
+            const currentAdId = isCurrentAdDeleted ? null : currentAd?.id;
+
+            const updated = prev.filter(ad => {
+              if (ad.id === data.ad_id) {
+                if (ad.local_url) {
+                  URL.revokeObjectURL(ad.local_url);
+                }
+                return false;
+              }
+              return true;
+            });
+
+            // If we have no ads left after deletion
+            if (updated.length === 0) {
+              setTimeout(() => {
+                updateAdsAndIndex([], null);
+              }, 0);
             }
+            // If we deleted the current ad
+            else if (isCurrentAdDeleted) {
+              // Keep the same index if possible, or go to 0
+              const nextIndex = adIndex < updated.length ? adIndex : 0;
+              setTimeout(() => {
+                updateAdsAndIndex(updated, updated[nextIndex]?.id);
+              }, 0);
+            }
+            // If we deleted a different ad
+            else {
+              setTimeout(() => {
+                updateAdsAndIndex(updated, currentAdId);
+              }, 0);
+            }
+
             return updated;
           });
 
@@ -550,7 +607,6 @@ export default function WelcomeAdPage() {
           } catch (cacheError) {
             // Ignore cache deletion errors
           }
-
           break;
 
         case 'UPDATED':
@@ -567,21 +623,21 @@ export default function WelcomeAdPage() {
   // Get ad source - prioritize local cache
   const getAdSource = useCallback((ad) => {
     if (!ad) return "/default-ad.png";
-    
+
     // Use local URL if available
     if (ad.local_url) {
       return ad.local_url;
     }
-    
+
     // Fallback to server URL
     if (ad.url) {
       return ad.url;
     }
-    
+
     if (ad.filename) {
       return `${API_URL}/uploads/${ad.filename}`;
     }
-    
+
     return "/default-ad.png";
   }, [API_URL]);
 
@@ -591,21 +647,21 @@ export default function WelcomeAdPage() {
     if (ads.length === 1 && ads[0]?.type === "video") {
       return;
     }
-    
+
     // If there's only one ad and it's an image, don't rotate
     if (ads.length <= 1) return;
-    
+
     const currentAd = ads[adIndex];
-    
+
     if (currentAd?.type === "image") {
       // Show image for 7 seconds
       const timer = setTimeout(() => {
         setAdIndex((prev) => (prev + 1) % ads.length);
       }, 7000);
-      
+
       return () => clearTimeout(timer);
     }
-    
+
     // For videos with multiple ads, handle in onEnded event
   }, [ads, adIndex]);
 
@@ -638,7 +694,7 @@ export default function WelcomeAdPage() {
   // Handle image errors
   const handleImageError = (e) => {
     e.target.src = "/default-ad.png";
-    
+
     // If default also fails, go to next ad if multiple exist
     e.target.onerror = () => {
       if (ads.length > 1) {
@@ -706,11 +762,10 @@ export default function WelcomeAdPage() {
                 e.stopPropagation();
                 setCarouselIndex(idx);
               }}
-              className={`w-2 h-2 rounded-full transition-all duration-300 ${
-                idx === carouselIndex 
-                  ? "bg-white scale-110" 
+              className={`w-2 h-2 rounded-full transition-all duration-300 ${idx === carouselIndex
+                  ? "bg-white scale-110"
                   : "bg-gray-500 hover:bg-gray-400"
-              }`}
+                }`}
               aria-label={`Go to slide ${idx + 1}`}
             ></button>
           ))}
@@ -747,10 +802,10 @@ export default function WelcomeAdPage() {
                 disablePictureInPicture
                 disableRemotePlayback
               />
-              
+
               <div className="absolute top-0 left-0 w-full h-16 bg-gradient-to-b from-black/50 to-transparent"></div>
               <div className="absolute bottom-0 left-0 w-full h-16 bg-gradient-to-t from-black/50 to-transparent"></div>
-              
+
               {currentAd.title && (
                 <div className="absolute bottom-4 left-4 bg-black/50 text-white px-3 py-1.5 rounded text-sm backdrop-blur-sm">
                   {currentAd.title}
@@ -795,7 +850,7 @@ export default function WelcomeAdPage() {
           )}
         </div>
       </div>
-      
+
       {/* Styles */}
       <style>{`
         video {

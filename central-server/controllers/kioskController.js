@@ -66,14 +66,27 @@ const updateKiosk = async (req, res) => {
 
 // Delete a kiosk
 const deleteKiosk = async (req, res) => {
+  const connection = await db.getConnection(); // Get a connection for transaction
+  
   try {
     const { id } = req.params;
-
-    await db.execute("DELETE FROM kiosks WHERE id=?", [id]);
+    
+    await connection.beginTransaction(); // Start transaction
+    
+    // 1. First delete related tokens
+    await connection.execute("DELETE FROM kiosk_tokens WHERE kiosk_id=?", [id]);
+    
+    // 2. Then delete the kiosk
+    await connection.execute("DELETE FROM kiosks WHERE id=?", [id]);
+    
+    await connection.commit(); // Commit transaction
     res.json({ message: "Kiosk deleted successfully" });
   } catch (err) {
+    await connection.rollback(); // Rollback on error
     console.error("❌ deleteKiosk error:", err);
     res.status(500).json({ message: "Error deleting kiosk" });
+  } finally {
+    connection.release(); // Release connection back to pool
   }
 };
 

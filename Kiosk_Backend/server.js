@@ -12,6 +12,7 @@ const axios = require("axios");
 const { setupScaleReader, getCurrentWeight, setSocketInstance, getScaleStatus } = require("./services/scaleService");
 const { setupScanner, setScannerSocket } = require("./services/scannerService");
 const { getScannerStatus } = require("./services/scannerStatus");
+const { getRealSenseStatus } = require("./services/realsenseService"); // Add this
 const configRoutes = require("./routes/configRoutes");
 
 // ---- Load kiosk config ----
@@ -65,12 +66,27 @@ app.get("/api/scanner-status", async (req, res) => {
   res.json(status);
 });
 
+// Add this new endpoint
+app.get("/api/realsense-status", async (req, res) => {
+  try {
+    const status = await getRealSenseStatus();
+    res.json(status);
+  } catch (error) {
+    res.status(500).json({
+      camera_name: "Intel RealSense D435i",
+      status: "API Error ⚠️",
+      serial_number: "N/A",
+      firmware_version: "N/A",
+      connected: false
+    });
+  }
+});
+
 // ==========================================================
 // AUTO SEND KIOSK STATUS TO CENTRAL
 // ==========================================================
 const API_BASE_CENTRAL = process.env.API_URL;
 const API_BASE_KIOSK = process.env.API_BASE_KIOSK;
-
 const API_KEY = process.env.API_KEY;
 
 async function sendKioskStatus() {
@@ -87,19 +103,26 @@ async function sendKioskStatus() {
   if (!kioskConfig.kioskId) return;
 
   try {
-    const [weightRes, scaleStatusRes, scannerStatusRes] = await Promise.all([
+    // Get all statuses in parallel
+    const [weightRes, scaleStatusRes, scannerStatusRes, realsenseStatusRes] = await Promise.all([
       axios.get(`${API_BASE_KIOSK}/api/weight`),
       axios.get(`${API_BASE_KIOSK}/api/weight/status`),
-      axios.get(`${API_BASE_KIOSK}/api/scanner-status`)
+      axios.get(`${API_BASE_KIOSK}/api/scanner-status`),
+      axios.get(`${API_BASE_KIOSK}/api/realsense-status`)
     ]);
 
     const kioskData = {
       kioskId: kioskConfig.kioskId,
       kiosk_name: kioskConfig.kioskName,
-      kiosk_location: kioskConfig.kioskLocation ,
+      kiosk_location: kioskConfig.kioskLocation,
       weight: weightRes.data.weight,
       scaleStatus: scaleStatusRes.data.status,
       scannerStatus: scannerStatusRes.data.status || "Unknown",
+      realsenseStatus: realsenseStatusRes.data.status, // Add this
+      // realsenseCameraName: realsenseStatusRes.data.camera_name, // Add this
+      // realsenseSerialNumber: realsenseStatusRes.data.serial_number, // Add this
+      // realsenseFirmwareVersion: realsenseStatusRes.data.firmware_version, // Add this
+      realsenseConnected: realsenseStatusRes.data.connected, // Add this
       timestamp: new Date().toISOString()
     };
 

@@ -3,7 +3,7 @@ const mysql = require('mysql2/promise'); // ✅ use the promise wrapper
 const pool = mysql.createPool({
   host: 'localhost',
   user: 'root',
-  password: 'Weighlog@2025',
+  password: 'mysql123',
   database: 'kiosk_ads',
   waitForConnections: true,
   connectionLimit: 10,

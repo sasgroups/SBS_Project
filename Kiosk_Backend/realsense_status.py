@@ -1,5 +1,7 @@
+# check_realsense.py
 import pyrealsense2 as rs
 import json
+import sys
 
 def get_realsense_status():
     try:

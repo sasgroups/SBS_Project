@@ -34,18 +34,23 @@ app.use(fileUpload());
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
 // In-memory data store for kiosk statuses
-const kiosks = new Map();
+
+// In your main index.js file, change this section:
+
+// In-memory data stores (SEPARATE them)
+const kiosks = new Map(); // For kiosk status updates (from POST /update)
+const socketConnections = new Map(); // For socket connections
 
 io.on("connection", (socket) => {
-  console.log("🟢 Client connected via Socket.IO:", socket.id);
+  // console.log("🟢 Client connected via Socket.IO:", socket.id);
   
   // Handle kiosk joining
   socket.on('kiosk_join', (kioskId) => {
     socket.join(`kiosk_${kioskId}`);
     console.log(`Kiosk ${kioskId} joined room: kiosk_${kioskId}`);
     
-    // Store kiosk connection
-    kiosks.set(socket.id, {
+    // Store socket connection separately
+    socketConnections.set(socket.id, {
       kioskId: kioskId,
       connectedAt: new Date(),
       lastSeen: new Date()
@@ -54,53 +59,18 @@ io.on("connection", (socket) => {
     socket.emit('joined', { kioskId, timestamp: new Date().toISOString() });
   });
   
-  // Handle admin joining
-  socket.on('admin_join', () => {
-    console.log('Admin connected:', socket.id);
-    socket.emit('admin_joined', { 
-      message: 'Admin connected successfully',
-      timestamp: new Date().toISOString()
-    });
-  });
-  
-  // Handle admin notifications
-  socket.on('notify_kiosk', (data) => {
-    console.log('Admin notifying kiosk:', data);
-    io.to(`kiosk_${data.kioskId}`).emit(data.event, data.data);
-  });
-  
-  socket.on('notify_all', (data) => {
-    console.log('Admin notifying all kiosks:', data);
-    io.emit(data.event, data.data);
-  });
-  
-  socket.on('force_refresh_all', () => {
-    console.log('Admin forcing refresh on all kiosks');
-    io.emit('admin_trigger_refresh', {
-      timestamp: new Date().toISOString(),
-      message: 'Admin triggered manual refresh'
-    });
-  });
-  
-  // Handle kiosk heartbeat
-  socket.on('kiosk_heartbeat', (data) => {
-    const kioskInfo = kiosks.get(socket.id);
-    if (kioskInfo) {
-      kioskInfo.lastSeen = new Date();
-      // Broadcast to dashboard
-      io.emit("update_dashboard", Object.fromEntries(kiosks));
-    }
-  });
+  // ... other socket events ...
   
   socket.on("disconnect", () => {
     console.log("🔴 Client disconnected:", socket.id);
-    kiosks.delete(socket.id);
-    io.emit("update_dashboard", Object.fromEntries(kiosks));
+    socketConnections.delete(socket.id); // Remove from socket connections
   });
 });
 
+// Pass BOTH maps to your routes
+app.use("/api/kiosks", kioskStatus(kiosks, socketConnections, io));
+
 // Routes
-app.use("/api/kiosks", kioskStatus(kiosks, io));
 app.use('/api/ads', adRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/flights', flightRoutes);

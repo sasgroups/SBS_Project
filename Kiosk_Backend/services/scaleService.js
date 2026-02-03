@@ -2,7 +2,7 @@ const { SerialPort } = require('serialport');
 const { ReadlineParser } = require('@serialport/parser-readline');
 
 let currentWeight = 0;
-let scaleStatus = "Offline";
+let scaleStatus = "Offline ❌";
 let kioskId = null;
 let portInstance = null;
 let lastReceivedTime = Date.now();
@@ -107,8 +107,8 @@ const openPort = () => {
         lastReceivedTime = Date.now();
 
         if (scaleStatus !== "Online") {
-          scaleStatus = "Online";
-          console.log(`Kiosk ${kioskId || 'Unknown'}: Scale Online`);
+          scaleStatus = "Online ✅";
+          // console.log(`Kiosk ${kioskId || 'Unknown'}: Scale Online`);
         }
 
         emitStatus();
